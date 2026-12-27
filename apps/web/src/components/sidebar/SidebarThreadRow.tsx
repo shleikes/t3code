@@ -153,6 +153,7 @@ import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { forkIndent, ForkSourceHint, ForkTreeGutter } from "./SidebarForkRow";
 import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
@@ -891,6 +892,14 @@ type SidebarThreadRowProps = {
   activeGroup?: boolean | undefined;
   /** Outline rows: the group's color, drawn behind the row. */
   groupTint?: ProjectIconColor | undefined;
+  /** How deep this fork nests under the threads it was forked from. */
+  forkDepth?: number | undefined;
+  /** The forks below this row, at every depth. */
+  forkCount?: number | undefined;
+  forksCollapsed?: boolean | undefined;
+  /** The parent's title when this fork is not nested under it. Null when the parent is not loaded. */
+  forkedFrom?: string | null | undefined;
+  onToggleForks?: ((threadKey: string) => void) | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
@@ -1890,6 +1899,34 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
+  const { forkDepth = 0, forkCount = 0, forksCollapsed = false, forkedFrom } = props;
+  const forksExpanded = forkCount > 0 ? !forksCollapsed : undefined;
+  const indentsInGroup = props.dragInGroup ?? variant === "outline";
+  const forkStyle =
+    forkDepth > 0 || forkCount > 0
+      ? { paddingInlineStart: forkIndent(forkDepth, indentsInGroup) }
+      : undefined;
+  const forkGutter = forkStyle ? (
+    <ForkTreeGutter
+      threadKey={threadKey}
+      title={thread.title}
+      depth={forkDepth}
+      forkCount={forkCount}
+      collapsed={forksCollapsed}
+      inGroup={indentsInGroup}
+      onToggle={props.onToggleForks}
+    />
+  ) : null;
+  const parentThreadId = thread.lineage.parentThreadId;
+  const forkHint =
+    forkedFrom !== undefined && parentThreadId !== null ? (
+      <ForkSourceHint
+        title={forkedFrom}
+        parentRef={scopeThreadRef(thread.environmentId, parentThreadId)}
+        onOpen={props.onThreadActivate}
+      />
+    ) : null;
+
   if (variant !== "card") {
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
@@ -1902,10 +1939,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       metaLine !== null && multiline
         ? outline
           ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
-          : "[contain-intrinsic-size:auto_--spacing(13.5)]"
+          : forkHint
+            ? "[contain-intrinsic-size:auto_--spacing(18.5)]"
+            : "[contain-intrinsic-size:auto_--spacing(13.5)]"
         : outline
           ? "[contain-intrinsic-size:auto_--spacing(6)]"
-          : "[contain-intrinsic-size:auto_--spacing(9)]",
+          : forkHint
+            ? "[contain-intrinsic-size:auto_--spacing(14)]"
+            : "[contain-intrinsic-size:auto_--spacing(9)]",
     );
     // Outline rows show no time, so the hover controls take their own room instead of covering
     // the traits at the end of the line.
@@ -1921,13 +1962,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         data-sidebar-section={props.section}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
+        style={{ ...sortableRootProps.style, ...forkStyle }}
         className={cn(
           "list-none",
           !outline && skipOffscreenClassName,
+          forkStyle && "relative",
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
-          (props.dragInGroup ?? outline) && "ps-5",
+          indentsInGroup && "ps-5",
           outline && "relative",
           groupTint &&
             cn(
@@ -1955,6 +1998,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             <span className="absolute start-0 top-0 h-[calc(--spacing(4.5)+1px)] w-full rounded-es border-s border-b border-current" />
           </span>
         ) : null}
+        {forkGutter}
+        {forkHint}
         <ThreadHoverCardTrigger
           card={detailsTooltip}
           disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
@@ -1967,6 +2012,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
+              aria-expanded={forksExpanded}
               data-testid={
                 outline
                   ? "sidebar-row-outline"
@@ -2191,11 +2237,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
+        forkStyle && "relative",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
-      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
+      style={{
+        ...sortableRootProps.style,
+        ...forkStyle,
+        containIntrinsicSize: forkHint
+          ? `auto calc(${cardHeight} + 1.25rem)`
+          : `auto ${cardHeight}`,
+      }}
     >
+      {forkGutter}
+      {forkHint}
       <ThreadHoverCardTrigger
         card={detailsTooltip}
         disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
@@ -2208,6 +2263,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
             aria-current={accessibility.current}
+            aria-expanded={forksExpanded}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
             className={rowSurfaceClassName}

@@ -1695,6 +1695,104 @@ describe("sidebar thread group collapse", () => {
   });
 });
 
+describe("sidebar forks", () => {
+  it.each([false, true])("nests and collapses forks (project folders: %s)", async (folders) => {
+    using stack = new DisposableStack();
+    const settings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(settings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: folders });
+    const collapsedForks = "t3code:sidebar:collapsed-forks";
+    window.localStorage.removeItem(collapsedForks);
+    stack.defer(() => window.localStorage.removeItem(collapsedForks));
+
+    const proj = project("t3code");
+    const fork = (id: string, parentId?: string) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        projectId: proj.id,
+        id: ThreadId.make(id),
+        title: id,
+        ...(parentId === undefined
+          ? {}
+          : {
+              lineage: {
+                rootThreadId: ThreadId.make("root"),
+                parentThreadId: ThreadId.make(parentId),
+                relationshipToParent: "fork",
+              },
+            }),
+      });
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      fork("leaf", "child"),
+      fork("child", "root"),
+      fork("root"),
+      fork("orphan", "gone"),
+    ]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const sidebar = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+    await using screen = await render(sidebar());
+    const row = (id: string) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-sidebar-row="local:${id}"]:not([inert] *)`,
+      );
+    const tree = () =>
+      ["root", "child", "leaf"]
+        .filter((id) => row(id) !== null)
+        .map((id) => [
+          id,
+          row(id)!.dataset.sidebarParent === `local:${id === "leaf" ? "child" : "root"}`,
+        ]);
+    const open = [
+      ["root", false],
+      ["child", true],
+      ["leaf", true],
+    ];
+    await expect.poll(tree).toEqual(open);
+    await expect.element(screen.getByText("Forked from conversation")).toBeVisible();
+
+    row("root")!.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.poll(tree).toEqual([["root", false]]);
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.poll(tree).toEqual(open);
+    await userEvent.click(screen.getByRole("button", { name: "Collapse root", exact: true }));
+    await expect.poll(tree).toEqual([["root", false]]);
+
+    await screen.rerender(null);
+    await screen.rerender(sidebar());
+    await expect.poll(tree).toEqual([["root", false]]);
+
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: { environmentId: proj.environmentId, threadId: ThreadId.make("leaf") },
+    });
+    await screen.rerender(sidebar());
+    await expect.poll(tree).toEqual(open);
+    // Collapsed around the open fork, the parent hides only the forks that are not open.
+    await userEvent.click(screen.getByRole("button", { name: "Collapse root", exact: true }));
+    await expect.poll(tree).toEqual([
+      ["root", false],
+      ["leaf", true],
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  });
+});
+
 describe("sidebar thread group rows", () => {
   // regression: #62559 grouped rows drew the project icon after the layout hid it
   it("hides the project icon on a grouped row when the layout hides it", async () => {

@@ -78,8 +78,16 @@ export function installSidebarTree(root: HTMLElement) {
     focusedParent = row.dataset.sidebarParent;
     focusedIndex = visibleRows().indexOf(row);
   };
+  // A thread row opens its thread on click, so its forks have their own arrow.
+  const toggleExpanded = (row: HTMLElement) => {
+    const toggle = row.closest("li")?.querySelector<HTMLElement>("[data-fork-tree-toggle]");
+    (toggle ?? row).click();
+  };
   const onKeyDown = (event: KeyboardEvent) => {
-    const row = event.target;
+    const row =
+      event.target instanceof HTMLElement && event.target.matches("[data-fork-tree-toggle]")
+        ? ownerRow(event.target)
+        : event.target;
     if (
       !event.defaultPrevented &&
       !event.isComposing &&
@@ -123,14 +131,14 @@ export function installSidebarTree(root: HTMLElement) {
         target = rows.at(-1);
         break;
       case "ArrowRight":
-        if (row.getAttribute("aria-expanded") === "false") row.click();
+        if (row.getAttribute("aria-expanded") === "false") toggleExpanded(row);
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarParent === row.dataset.sidebarRow,
           );
         break;
       case "ArrowLeft":
-        if (row.getAttribute("aria-expanded") === "true") row.click();
+        if (row.getAttribute("aria-expanded") === "true") toggleExpanded(row);
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarRow === row.dataset.sidebarParent,
