@@ -227,8 +227,10 @@ export type SidebarListItem =
       readonly section: SidebarSection;
       /** The thread group this row lists under. */
       readonly group?: string;
-      /** A member of a collapsed group. It keeps its place in the order and draws no row. */
+      /** In a collapsed group or under a collapsed parent. It keeps its place and draws no row. */
       readonly hidden?: true;
+      /** How deep a fork nests under the threads it was forked from. Unset for a root. */
+      readonly depth?: number;
     }
   | {
       /** A thread group's heading. Its members follow it. */

@@ -1,13 +1,13 @@
 import { closestCenter, type CollisionDetection, type Modifier } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
-  resolveSidebarDropTarget,
   sidebarListItemId,
   sidebarMarkerId,
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
 } from "./Sidebar.logic";
+import { dropKeepsForks, forkRowsUnder, resolveForkDropPreview } from "./sidebar/sidebarForkTree";
 
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };
@@ -198,7 +198,7 @@ export function createSidebarSortingStrategy(input: {
     const active = items[activeIndex];
     const over = items[overIndex] ?? active;
     if (!active || active.kind === "marker" || !over || !rects[0]) return [];
-    const target = resolveSidebarDropTarget(items, active.key, sidebarListItemId(over));
+    const target = resolveForkDropPreview(items, active.key, sidebarListItemId(over));
     if (!target) return [];
     // A heading drags its members with it.
     const block: Row[] = [active];
@@ -207,7 +207,7 @@ export function createSidebarSortingStrategy(input: {
         if (item.kind !== "thread" || item.group !== active.group) break;
         block.push(item);
       }
-    }
+    } else if (dropKeepsForks(active, target)) block.push(...forkRowsUnder(items, activeIndex));
     const groups: Record<SidebarSection, Row[]> = {
       pinned: [],
       active: [],
@@ -282,8 +282,9 @@ export function createSidebarSortingStrategy(input: {
     if (routeKey && settledOrder.includes(routeKey) && !visible.includes(routeKey)) {
       visible.push(routeKey);
     }
-    // The settled order names threads only, so a shelf with group headings keeps its rows as listed.
-    if (!groups.settled.some((item) => item.kind === "group")) {
+    // The settled order names threads only, so a shelf with group headings or nested forks keeps its
+    // rows as listed.
+    if (!groups.settled.some((item) => item.kind === "group" || item.depth)) {
       groups.settled = visible.map((key) => ({ kind: "thread", key, section: "settled" }));
     }
     const projected: SidebarListItem[] = [];
